@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 
 
 class Journal:
@@ -18,6 +19,11 @@ class Journal:
         self.directory = os.path.dirname(self.path)
         os.makedirs(self.directory, exist_ok=True)
         self.fd = -1
+        self._cv = threading.Condition()
+        self._written = 0       # entries written
+        self._synced = 0        # entries known to be on disk
+        self._syncing = False
+        self._generation = 0    # bumped by rewrite, which syncs everything itself
 
     def load(self) -> list[dict]:
         """Read the intact records, cut off a torn tail, and open the file for appending."""
@@ -50,12 +56,38 @@ class Journal:
         return records
 
     def append(self, entry: dict) -> None:
-        """Write one record and force it to disk."""
+        """Write one record. It is durable only after `commit()` returns: the server calls
+        `commit()` before it sends any response, so no answer ever outruns the disk."""
         line = (json.dumps(entry, separators=(",", ":")) + "\n").encode("utf-8")
         view = memoryview(line)
         while view:
             view = view[os.write(self.fd, view):]
-        os.fsync(self.fd)
+        with self._cv:
+            self._written += 1
+
+    def commit(self) -> None:
+        """Return once every entry appended so far is on disk. Concurrent callers share one
+        fsync (group commit): one thread syncs for all those waiting."""
+        with self._cv:
+            target = self._written
+            while self._synced < target:
+                if self._syncing:
+                    self._cv.wait()
+                    continue
+                self._syncing = True
+                upto, generation, fd = self._written, self._generation, self.fd
+                self._cv.release()
+                try:
+                    try:
+                        getattr(os, "fdatasync", os.fsync)(fd)
+                    except OSError:
+                        if generation == self._generation:   # not a rewrite closing the file
+                            raise
+                finally:
+                    self._cv.acquire()
+                    self._syncing = False
+                    self._cv.notify_all()
+                self._synced = max(self._synced, upto)
 
     def rewrite(self, records: list[dict]) -> None:
         """Atomically make `records` the whole journal."""
@@ -71,6 +103,9 @@ class Journal:
         os.replace(temporary, self.path)
         self._sync_directory()
         self._open()
+        with self._cv:
+            self._generation += 1
+            self._synced = self._written
 
     def _open(self) -> None:
         self.fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)

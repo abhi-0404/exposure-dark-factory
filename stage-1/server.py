@@ -2,8 +2,9 @@
 
 No routing, validation or domain logic lives here. Every request is handed to
 `App.handle(method, target, headers, body)`, which returns `(status, json_object_or_None)`.
-The App serialises its own state changes and journals them (see journal.py); the server
-only starts listening after the App has rebuilt its state, so `/health` answers once ready.
+The App serialises its own state changes and appends them to the journal (journal.py); the
+server makes them durable (group fsync) before any response is sent, and only starts
+listening after the App has rebuilt its state, so `/health` answers once ready.
 """
 from __future__ import annotations
 
@@ -65,6 +66,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             status, payload = self.app.handle(self.command, self.path, headers, body)
+            journal = getattr(self.app, "journal", None)
+            if journal is not None:
+                journal.commit()      # no response leaves before what it reports is on disk
         except Exception as exc:             # pylint: disable=broad-except
             print(f"internal error: {exc!r}", file=sys.stderr, flush=True)
             status, payload = 500, {"error": {"code": "internal_error",
