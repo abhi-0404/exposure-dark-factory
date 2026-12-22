@@ -1,0 +1,24 @@
+{
+  "workspace": "D:\\personal\\hackathons\\band-work\\final\\result-final",
+  "sessions": 5,
+  "models": {
+    "claude-sonnet-5-5": {
+      "input": 446,
+      "cache_write": 522523,
+      "cache_read": 23194870,
+      "output": 156089,
+      "first": "2026-12-22T12:51:17.996Z",
+      "last": "2026-12-22T15:28:28.226Z",
+      "sessions": 3
+    },
+    "claude-opus-5-5": {
+      "input": 510,
+      "cache_write": 549751,
+      "cache_read": 43797412,
+      "output": 239092,
+      "first": "2026-12-22T12:52:11.647Z",
+      "last": "2026-12-22T15:28:42.335Z",
+      "sessions": 2
+    }
+  }
+}
