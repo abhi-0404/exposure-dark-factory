@@ -322,7 +322,7 @@ def test_yank_shape_and_errors(svc):
                             "day": 9, "x": 1}, FEED), 422, "validation_failed")
     err(svc.post("/yanks", {"ecosystem": "heron", "package": "libz", "day": 9}, FEED),
         422, "validation_failed")
-    rel(svc, "plain", "libz", "1.0.0")
+    ok(svc.release(version="1.0.0", day=9), 201)
     assert ok(svc.yank(version="1.0.0", day=9), 200)["yank"]["ecosystem"] == "plain"
 
 

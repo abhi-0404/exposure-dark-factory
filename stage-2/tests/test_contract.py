@@ -312,7 +312,7 @@ def test_unknown_field_inside_object_is_422(libz):
 
 def test_release_shape_and_duplicate(svc):
     assert ok(svc.release(version="1.2.0", day=3), 201) == \
-        {"release": {"package": "libz", "version": "1.2.0", "day": 3}}
+        {"release": {"ecosystem": "plain", "package": "libz", "version": "1.2.0", "day": 3}}
     err(svc.release(version="1.2.0", day=4), 409, "already_released")
     ok(svc.release(package="libq", version="1.2.0", day=4), 201)
     ok(svc.release(version="1.20.0", day=4), 201)

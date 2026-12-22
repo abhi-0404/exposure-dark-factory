@@ -13,7 +13,7 @@ def tid(name):
 @pytest.fixture(scope="module")
 def browser():
     with sync_api.sync_playwright() as driver:
-        b = driver.chromium.launch()
+        b = driver.chromium.launch(channel="chromium")      # full Chromium, as the harness
         yield b
         b.close()
 
