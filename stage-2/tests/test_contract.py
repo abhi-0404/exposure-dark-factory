@@ -82,6 +82,9 @@ ENDPOINTS = {
     "change": ("POST", "/deployments/d1/changes", {"day": 0, "criticality": 2}, {OPS}),
     "tokens": ("POST", "/tokens", {"team_id": "t2", "token": "fresh-new", "day": 0}, {OPS}),
     "plan": ("POST", "/plans", {"day": 0, "slots": 0}, {OPS}),
+    "yank": ("POST", "/yanks", {"package": "libz", "version": "1.0.0", "day": 0}, {FEED}),
+    "freeze": ("POST", "/freezes", {"deployment_id": "d1", "from": 0, "until": 0, "day": 0},
+               {OPS, T1}),
     "deployment": ("GET", "/deployments/d1", None, {OPS, T1}),
     "advisory": ("GET", "/advisories/A1", None, {OPS}),
     "exposures": ("GET", "/exposures", None, {OPS, T1, T2}),
@@ -105,7 +108,7 @@ def test_permission_matrix(with_a1, name, token):
         r = with_a1.post(path, body, token)
     if token in allowed:
         assert r.status_code in (200, 201), r.text
-    elif name == "deployment" and token == T2:
+    elif name in ("deployment", "freeze") and token == T2:
         err(r, 404, "not_found")             # another team's deployment is 404 to a team
     else:
         err(r, 403, "forbidden")
@@ -244,7 +247,7 @@ def test_large_day_accepted(svc):
 @pytest.mark.parametrize("version", [
     "1.0", "1.0.0.0", "01.0.0", "1.00.0", "1.0.00", "1.0.0-rc1", "v1.0.0", " 1.0.0", "1.0.0 ",
     "1..0", "1.0.-1", "+1.0.0", "1.0.0\n", "1234567890.0.0", "0.0.1234567890", "", "a.b.c",
-    "１.0.0", "1.0.0\u0000", 100, None, ["1.0.0"],
+    "１.0.0", "1.0.0\u0000", 100, None, ["1.0.0"], "1.0.0+b1", "1!1.0.0", "0:1.0.0",
 ])
 def test_bad_version_is_422(svc, version):
     err(svc.post("/releases", {"package": "libz", "version": version, "day": 0}, FEED),
@@ -254,7 +257,8 @@ def test_bad_version_is_422(svc, version):
 @pytest.mark.parametrize("version", ["0.0.0", "999999999.999999999.999999999", "10.20.30"])
 def test_good_versions(svc, version):
     body = ok(svc.release(version=version), 201)
-    assert body == {"release": {"package": "libz", "version": version, "day": 0}}
+    assert body == {"release": {"ecosystem": "plain", "package": "libz", "version": version,
+                                "day": 0}}
 
 
 @pytest.mark.parametrize("package", ["Libz", "-libz", "lib_z", "lib.z", "", "a" * 65, "libz ",
@@ -320,7 +324,7 @@ def test_advisory_shape_get_and_duplicate(svc):
     a = ok(svc.advise(ranges=[{"introduced": None, "fixed": "1.2.0"},
                               {"introduced": "2.0.0", "fixed": None}],
                       severity=75, likelihood=120, day=3), 201)
-    want = {"advisory_id": "A1", "package": "libz",
+    want = {"advisory_id": "A1", "ecosystem": "plain", "package": "libz",
             "ranges": [{"introduced": None, "fixed": "1.2.0"},
                        {"introduced": "2.0.0", "fixed": None}],
             "severity": 75, "likelihood": 120, "published_day": 3, "exploited_day": None}
@@ -387,8 +391,8 @@ def test_scan_replaces_packages_in_package_order(libz):
     d = ok(libz.post("/deployments/d1/scans", {"day": 4, "packages": [
         {"package": "libz", "version": "1.0.0"}, {"package": "abc", "version": "2.0.0"}]},
         SCANNER))["deployment"]
-    assert d["packages"] == [{"package": "abc", "version": "2.0.0"},
-                             {"package": "libz", "version": "1.0.0"}]
+    assert d["packages"] == [{"ecosystem": "plain", "package": "abc", "version": "2.0.0"},
+                             {"ecosystem": "plain", "package": "libz", "version": "1.0.0"}]
     assert d["last_scan_day"] == 4 and d["deployment_id"] == "d1"
     d = ok(libz.scan(day=5, packages={}))["deployment"]
     assert d["packages"] == [] and d["last_scan_day"] == 5

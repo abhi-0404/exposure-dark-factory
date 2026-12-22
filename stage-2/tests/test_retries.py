@@ -20,6 +20,8 @@ MUTATIONS = {
     "change": ("/deployments/d1/changes", {"day": 1, "criticality": 2}, OPS),
     "tokens": ("/tokens", {"team_id": "t2", "token": "k-new", "day": 1}, OPS),
     "plan": ("/plans", {"day": 1, "slots": 0}, OPS),
+    "yank": ("/yanks", {"package": "libz", "version": "1.1.0", "day": 1}, FEED),
+    "freeze": ("/freezes", {"deployment_id": "d1", "from": 1, "until": 2, "day": 1}, OPS),
 }
 
 
@@ -51,7 +53,7 @@ def test_same_key_different_body_is_reuse(with_a1, name):
     path, body, token = MUTATIONS[name]
     first = with_a1.post(path, body, token, key="K")
     assert first.status_code in (200, 201), first.text
-    changed = {**body, "day": 2}
+    changed = {**body, "until": 3} if name == "freeze" else {**body, "day": 2}
     err(with_a1.post(path, changed, token, key="K"), 409, "idempotency_key_reuse")
 
 

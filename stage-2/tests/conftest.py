@@ -67,23 +67,44 @@ class Client:
         return r
 
     # shorthand for the common callers
-    def release(self, package="libz", version="1.0.0", day=0, **kw):
-        return self.post("/releases", {"package": package, "version": version, "day": day},
-                         FEED, **kw)
+    def release(self, package="libz", version="1.0.0", day=0, ecosystem=None, **kw):
+        body = {"package": package, "version": version, "day": day}
+        if ecosystem is not None:
+            body["ecosystem"] = ecosystem
+        return self.post("/releases", body, FEED, **kw)
+
+    def yank(self, package="libz", version="1.0.0", day=0, ecosystem=None, **kw):
+        body = {"package": package, "version": version, "day": day}
+        if ecosystem is not None:
+            body["ecosystem"] = ecosystem
+        return self.post("/yanks", body, FEED, **kw)
+
+    def freeze(self, deployment_id="d1", start=0, until=0, day=0, token=OPS, **kw):
+        return self.post("/freezes", {"deployment_id": deployment_id, "from": start,
+                                      "until": until, "day": day}, token, **kw)
 
     def advise(self, advisory_id="A1", package="libz", ranges=None, severity=50,
-               likelihood=100, day=0, **kw):
+               likelihood=100, day=0, ecosystem=None, **kw):
         body = {"advisory_id": advisory_id, "package": package,
                 "ranges": ranges if ranges is not None else
                 [{"introduced": "1.0.0", "fixed": "1.2.0"}],
                 "severity": severity, "likelihood": likelihood, "day": day}
+        if ecosystem is not None:
+            body["ecosystem"] = ecosystem
         return self.post("/advisories", body, FEED, **kw)
 
     def flag(self, advisory_id="A1", day=0, **kw):
         return self.post(f"/advisories/{advisory_id}/exploited", {"day": day}, FEED, **kw)
 
     def scan(self, deployment_id="d1", day=0, packages=None, **kw):
-        pk = [{"package": p, "version": v} for p, v in sorted((packages or {}).items())]
+        # keys are "pkg" (no ecosystem field) or "eco/pkg"
+        pk = []
+        for name, v in sorted((packages or {}).items()):
+            if "/" in name:
+                eco, pkg = name.split("/")
+                pk.append({"ecosystem": eco, "package": pkg, "version": v})
+            else:
+                pk.append({"package": name, "version": v})
         return self.post(f"/deployments/{deployment_id}/scans", {"day": day, "packages": pk},
                          SCANNER, **kw)
 
