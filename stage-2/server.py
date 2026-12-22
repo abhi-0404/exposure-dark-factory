@@ -76,10 +76,18 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, payload)
 
     def _send(self, status, payload, close=False):
-        data = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode()
+        """JSON for a dict, verbatim HTML for a str, no body for None (204)."""
+        page = isinstance(payload, str)
+        if page:
+            data = payload.encode("utf-8")
+        else:
+            data = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         self.send_response(status)
         if status != 204:
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type",
+                             "text/html; charset=utf-8" if page else "application/json")
+            if page:
+                self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
         else:
             self.send_header("Content-Length", "0")
