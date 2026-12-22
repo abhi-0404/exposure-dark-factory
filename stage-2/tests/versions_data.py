@@ -45,6 +45,11 @@ ORDERED = [
     ("crane", "1.0", "1.0+dfsg.1"),
     ("crane", "1.0", "1.0.0"),
     ("crane", "1.0-1~bpo1", "1.0-1"),
+    ("crane", "0~1", "0"),                 # `~` older than the end of a run, part "0"
+    ("crane", "0~", "0"),
+    ("crane", "1.0-0~1", "1.0"),           # revision "0~1" older than absent revision 0
+    ("crane", "1.0-0~1", "1.0-0"),
+    ("crane", "1:0~rc1", "1:0"),
 ]
 
 # (ecosystem, a, b): the same version written two ways
