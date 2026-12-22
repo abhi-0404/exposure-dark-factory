@@ -70,9 +70,20 @@ def refusal(error):
     return fail(error.status, error.code, error.message)
 
 
+def _without_plain(value):
+    """`value` with every `"ecosystem": "plain"` removed: omitting it means the same."""
+    if isinstance(value, dict):
+        return {k: _without_plain(v) for k, v in value.items()
+                if not (k == "ecosystem" and v == "plain")}
+    if isinstance(value, list):
+        return [_without_plain(v) for v in value]
+    return value
+
+
 def fingerprint(path, body):
-    """What 'the same request' means for a repeated key: same path and same body."""
-    text = json.dumps([path, body], sort_keys=True, separators=(",", ":"))
+    """What 'the same request' means for a repeated key: same path and same body. For a
+    request without any other ecosystem it is the stage-1 fingerprint."""
+    text = json.dumps([path, _without_plain(body)], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
