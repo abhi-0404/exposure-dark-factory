@@ -6,10 +6,17 @@ Nothing here knows about state, callers or HTTP.
 import json
 import re
 
+try:
+    from engine.versions import version_key as _ecosystem_key
+except ImportError:      # the engine has not got ecosystems yet: plain only
+    _ecosystem_key = None
+
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 MAX_KEY = 200
+MAX_VERSION = 64
+ECOSYSTEMS = ("plain", "wren", "heron", "crane")
 
 
 class Invalid(Exception):
@@ -70,14 +77,36 @@ def package(value, name="package"):
     return _text(value, NAME, name)
 
 
-def version(value, name="version"):
-    """A version: MAJOR.MINOR.PATCH."""
-    return _text(value, VERSION, name)
+def ecosystem(value="plain", name="ecosystem"):
+    """An ecosystem name; absent means plain."""
+    if not isinstance(value, str) or value not in ECOSYSTEMS:
+        raise Invalid(f"{name} must be one of {', '.join(ECOSYSTEMS)}")
+    return value
 
 
-def version_key(text):
-    """A version as a tuple of numbers, to compare."""
-    return tuple(int(part) for part in text.split("."))
+def version_key(eco, text):
+    """A version of ecosystem `eco` as a comparable key; equal keys are the same version.
+    Raises ValueError when `text` is not a version of that ecosystem."""
+    if eco == "plain" or _ecosystem_key is None:
+        found = VERSION.fullmatch(text)
+        if not found:
+            raise ValueError(text)
+        return tuple(int(part) for part in found.groups())
+    key = _ecosystem_key(eco, text)
+    if key is None:
+        raise ValueError(text)
+    return key
+
+
+def version(value, eco="plain", name="version"):
+    """A version of ecosystem `eco`, at most 64 characters, as written."""
+    if not isinstance(value, str) or len(value) > MAX_VERSION:
+        raise Invalid(f"{name} is not valid")
+    try:
+        version_key(eco, value)
+    except (ValueError, TypeError):
+        raise Invalid(f"{name} is not a {eco} version") from None
+    return value
 
 
 def token(value, name="token"):
@@ -127,29 +156,31 @@ def criticality(value):
 
 
 def running(value, name="packages"):
-    """The list of `{package, version}` a scan reports."""
+    """The list of `{ecosystem, package, version}` a scan reports."""
     seen = set()
     out = []
     for one in items(value, name):
-        fields(one, name, required=("package", "version"))
-        entry = {"package": package(one["package"]), "version": version(one["version"])}
-        if entry["package"] in seen:
-            raise Invalid(f"{name} lists {entry['package']} twice")
-        seen.add(entry["package"])
+        fields(one, name, required=("package", "version"), optional=("ecosystem",))
+        eco = ecosystem(one.get("ecosystem", "plain"))
+        entry = {"ecosystem": eco, "package": package(one["package"]),
+                 "version": version(one["version"], eco)}
+        if (eco, entry["package"]) in seen:
+            raise Invalid(f"{name} lists {eco} {entry['package']} twice")
+        seen.add((eco, entry["package"]))
         out.append(entry)
     return out
 
 
-def ranges(value):
+def ranges(value, eco="plain"):
     """1 to 10 ranges, each `{introduced, fixed}` with introduced older than fixed."""
     out = []
     for one in items(value, "ranges", low=1, high=10):
         fields(one, "range", required=("introduced", "fixed"))
         got = {}
         for end in ("introduced", "fixed"):
-            got[end] = None if one[end] is None else version(one[end], end)
-        if got["introduced"] is not None and got["fixed"] is not None \
-                and version_key(got["introduced"]) >= version_key(got["fixed"]):
+            got[end] = None if one[end] is None else version(one[end], eco, end)
+        both = got["introduced"] is not None and got["fixed"] is not None
+        if both and version_key(eco, got["introduced"]) >= version_key(eco, got["fixed"]):
             raise Invalid("a range must introduce a version older than the one that fixes it")
         out.append(got)
     return out
@@ -159,17 +190,36 @@ def ranges(value):
 
 def release(body):
     """POST /releases."""
-    fields(body, "body", required=("package", "version", "day"))
-    return {"package": package(body["package"]), "version": version(body["version"]),
-            "day": day(body["day"])}
+    fields(body, "body", required=("package", "version", "day"), optional=("ecosystem",))
+    eco = ecosystem(body.get("ecosystem", "plain"))
+    return {"ecosystem": eco, "package": package(body["package"]),
+            "version": version(body["version"], eco), "day": day(body["day"])}
+
+
+def yank(body):
+    """POST /yanks."""
+    return release(body)
+
+
+def freeze(body):
+    """POST /freezes."""
+    fields(body, "body", required=("deployment_id", "from", "until", "day"))
+    today = day(body["day"])
+    start = day(body["from"], "from")
+    end = day(body["until"], "until")
+    if start < today or end < start:
+        raise Invalid("a freeze needs day <= from <= until")
+    return {"deployment_id": ident(body["deployment_id"], "deployment_id"), "from": start,
+            "until": end, "day": today}
 
 
 def advisory(body):
     """POST /advisories."""
     fields(body, "body", required=("advisory_id", "package", "ranges", "severity",
-                                   "likelihood", "day"))
-    return {"advisory_id": ident(body["advisory_id"], "advisory_id"),
-            "package": package(body["package"]), "ranges": ranges(body["ranges"]),
+                                   "likelihood", "day"), optional=("ecosystem",))
+    eco = ecosystem(body.get("ecosystem", "plain"))
+    return {"advisory_id": ident(body["advisory_id"], "advisory_id"), "ecosystem": eco,
+            "package": package(body["package"]), "ranges": ranges(body["ranges"], eco),
             "severity": integer(body["severity"], "severity", 0, 100),
             "likelihood": integer(body["likelihood"], "likelihood", 0, 1000),
             "day": day(body["day"])}
@@ -263,7 +313,7 @@ def idempotency_key(value):
 
 def exposure_query(params):
     """The query of GET /exposures: `{deployment_id, limit, after}`, each optional."""
-    out = {"deployment_id": None, "limit": 100, "after": None}
+    out = {"deployment_id": None, "limit": 100, "after": None, "ecosystem": None}
     for name, values in params.items():
         if name in out and len(values) != 1:
             raise Invalid(f"{name} is given more than once")
@@ -277,6 +327,8 @@ def exposure_query(params):
         if len(parts) != 2:
             raise Invalid("after must be <deployment_id>/<advisory_id>")
         out["after"] = (ident(parts[0], "after"), ident(parts[1], "after"))
+    if "ecosystem" in params:
+        out["ecosystem"] = ecosystem(params["ecosystem"][0])
     if "deployment_id" in params:
         out["deployment_id"] = params["deployment_id"][0]
     return out

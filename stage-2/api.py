@@ -17,11 +17,14 @@ import sys
 import threading
 from urllib.parse import parse_qs, unquote
 
+import dashboard
+import legacy_import
 import validate
 from engine import DomainError, Engine
 from validate import Invalid
 
-FORMAT = "exposure-journal/1"
+FORMAT = "exposure-journal/2"
+FORMATS = ("exposure-journal/1", FORMAT)     # /1 is the stage-1 service's export
 
 # name -> (validator of the body, status of success, how the engine carries it out)
 COMMANDS = {
@@ -32,6 +35,8 @@ COMMANDS = {
     "scan": (validate.scan, 200, lambda e, i, b: e.scan(i, b)),
     "change": (validate.change, 200, lambda e, i, b: e.change(i, b)),
     "plan": (validate.plan, 201, lambda e, i, b: e.plan(b)),
+    "yank": (validate.yank, 200, lambda e, i, b: e.yank(b)),
+    "freeze": (validate.freeze, 201, lambda e, i, b: e.freeze(b)),
 }
 
 # (method, path, name, callers allowed, kind of the id in the path)
@@ -46,6 +51,8 @@ ROUTES = [
     ("POST", "/deployments/{}/changes", "change", {"ops"}, "deployment"),
     ("GET", "/exposures", "exposures", {"team", "ops"}, None),
     ("POST", "/plans", "plan", {"ops"}, None),
+    ("POST", "/yanks", "yank", {"feed"}, None),
+    ("POST", "/freezes", "freeze", {"team", "ops"}, None),
     ("GET", "/summary", "summary", {"ops"}, None),
 ]
 _PATTERNS = [(re.compile("/".join(re.escape(p) if p != "{}" else "([^/]+)"
@@ -138,6 +145,10 @@ class App:
         if path == "/health":
             return (200, {"status": "ok"}) if method in ("GET", "HEAD") else \
                 fail(405, "method_not_allowed", "use GET")
+        if path == "/dashboard":
+            if method in ("GET", "HEAD"):
+                return 200, dashboard.PAGE
+            return fail(405, "method_not_allowed", "use GET")
         if path.startswith("/_test/"):
             return self._transfer(method, path, body)
         found = None
@@ -192,11 +203,12 @@ class App:
         validator, success, run = COMMANDS[name]
         engine = self.state.engine
         try:
-            body = validator(validate.decode(raw))
+            sent = validate.decode(raw)
+            body = validator(sent)
             key = validate.idempotency_key(headers.get("idempotency-key"))
         except Invalid as exc:
             return fail(422, "validation_failed", str(exc))
-        print_ = fingerprint(path, body)
+        print_ = fingerprint(path, sent)
         seen = self.state.keys.get((caller, key))
         if seen is not None:
             if seen[0] != print_:
@@ -206,6 +218,8 @@ class App:
         cmd = {"name": name, "id": ident, "body": body}
         try:
             engine.check_day(body["day"])
+            if name == "freeze" and not self._visible(engine, caller, body["deployment_id"]):
+                raise DomainError(404, "not_found", f"no deployment {body['deployment_id']}")
             status, resp = success, run(engine, ident, body)
         except DomainError as exc:
             status, resp = refusal(exc)
@@ -247,7 +261,7 @@ class App:
             return fail(404, "not_found", f"no deployment {asked['deployment_id']}")
         team = caller.split(":", 1)[1] if caller.startswith("team:") else None
         return 200, engine.exposures(team, asked["deployment_id"], asked["after"],
-                                     asked["limit"])
+                                     asked["limit"], asked["ecosystem"])
 
     # ---- /_test/ ---------------------------------------------------------------------
 
@@ -266,10 +280,14 @@ class App:
                     entries = [{"t": "reset", "body": validate.reset(document)}]
                 else:
                     validate.fields(document, "document", required=("format", "entries"))
-                    if document["format"] != FORMAT:
+                    if document["format"] not in FORMATS:
                         raise Invalid("not a document this service produced")
                     entries = validate.items(document["entries"], "entries")
+                    if document["format"] == legacy_import.LEGACY_FORMAT:
+                        entries = legacy_import.convert(document)
                 state = build(entries)
+            except ValueError as exc:         # a stage-1 document that is not one
+                return fail(422, "validation_failed", str(exc))
             except (Invalid, ForeignDocument) as exc:
                 return fail(422, "validation_failed", str(exc))
             self.journal.rewrite(entries)
