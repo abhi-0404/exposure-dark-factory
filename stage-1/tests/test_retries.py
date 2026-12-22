@@ -250,7 +250,8 @@ def test_export_import_round_trip(svc):
     # completed responses, highest day, tokens, plans all carried over
     assert ok(svc.plan(day=4, slots=2, key="plan-key"), 201) == plan
     err(svc.plan(day=4, slots=1), 409, "stale_time")
-    err(svc.plan(day=20, slots=1, key="late"), 409, "idempotency_key_reuse")
+    err(svc.release(version="9.0.1", day=20, key="late"), 409, "idempotency_key_reuse")
+    err(svc.plan(day=20, slots=1, key="plan-key"), 409, "idempotency_key_reuse")
     err(svc.get("/deployments/d1", T1), 401, "unauthenticated")
     ok(svc.get("/deployments/d1", "t1-new"))
     err(svc.scan("d1", day=20, packages={}), 401, "unauthenticated")

@@ -112,7 +112,7 @@ def test_permission_matrix(with_a1, name, token):
 
 
 @pytest.mark.parametrize("name", sorted(ENDPOINTS))
-@pytest.mark.parametrize("header", [None, "Bearer nope", "nope", "Bearer ", "Basic ops-tok"])
+@pytest.mark.parametrize("header", [None, "Bearer nope", "nope", "Bearer", "Basic ops-tok"])
 def test_missing_or_unknown_token_is_401(with_a1, name, header):
     method, path, body, _ = ENDPOINTS[name]
     headers = {"Authorization": header} if header is not None else {}
