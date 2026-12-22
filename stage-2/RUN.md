@@ -6,9 +6,9 @@ container needs no network at run time.
 ## Build and start (from a clean clone)
 
 ```sh
-cd stage-1
-docker build -t exposure-stage-1 .
-docker run --rm -p 8080:8080 -e PORT=8080 -v exposure-data:/data exposure-stage-1
+cd stage-2
+docker build -t exposure-stage-2 .
+docker run --rm -p 8080:8080 -e PORT=8080 -v exposure-data:/data exposure-stage-2
 ```
 
 Check it: `curl -i http://localhost:8080/health` → `200`.
@@ -29,6 +29,6 @@ Check it: `curl -i http://localhost:8080/health` → `200`.
 ## Run without Docker
 
 ```sh
-cd stage-1
+cd stage-2
 PORT=8080 DATA_DIR=./data python server.py
 ```
