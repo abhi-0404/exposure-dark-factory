@@ -76,8 +76,8 @@ _END_PAIR = ((0,), 0)                          # an empty non-digit run, then an
 def _crane_part(text: str) -> tuple:
     pairs = [((*map(_crane_char, letters), 0), int(digits or 0))
              for letters, digits in _RUNS.findall(text) if letters or digits]
-    while pairs and pairs[-1] == _END_PAIR:    # trailing empty runs change nothing
-        pairs.pop()
+    # The closing END pair stands for the empty runs after the last one, so a part that
+    # stops where another goes on compares as the spec says (e.g. "0" is newer than "0~1").
     return (*pairs, _END_PAIR)
 
 

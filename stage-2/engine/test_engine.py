@@ -113,6 +113,11 @@ class Versions(unittest.TestCase):
         self.assertTrue(older("crane", "1.10+dfsg.1-1", "1.10+dfsg.2-1"))
         self.assertTrue(older("crane", "1.2", "1.2.0"))
         self.assertTrue(older("crane", "2:0.9~rc1-1", "2:0.9-1"))
+        for a, b in (("0~1", "0"), ("1.0-0~1", "1.0"), ("1.0-0~1", "1.0-0"),
+                     ("1:0~rc1", "1:0"), ("0~", "0"), ("1.0~", "1.0")):
+            self.assertTrue(older("crane", a, b), (a, b))
+        self.assertTrue(same("crane", "0", "00"))
+        self.assertTrue(same("crane", "1.0", "1.0-00"))
         for bad in ("a1.0", "1.0-", "1.0-1-1", "1.0_1", "1234567890", "01:1.0", ":1.0", ""):
             self.assertIsNone(version_key("crane", bad), bad)
         self.assertIsNotNone(version_key("crane", "1.0-1.2~a+b"))
