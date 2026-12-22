@@ -100,8 +100,9 @@ def candidates(eng, day: int):
                 inside_ids = covers[i]
                 closed = open_ids - inside_ids
                 closable = closable or bool(closed)
-                net = sum(values[a] for a in closed)
-                for a in inside_ids - open_ids:
+                # sorted, so float sums do not depend on the process's hash seed
+                net = sum(values[a] for a in sorted(closed))
+                for a in sorted(inside_ids - open_ids):
                     if a not in fresh:
                         fresh[a] = exposure_value(crit, eng.advisories[a], day, NEVER)
                     net -= fresh[a]
